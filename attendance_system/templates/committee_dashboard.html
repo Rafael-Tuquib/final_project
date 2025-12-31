@@ -1,0 +1,684 @@
+{% extends 'base.html' %}
+{% block content %}
+<!-- Bootstrap CSS/JS via CDN -->
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+<!-- ZXing (fast decoder) and html5-qrcode fallback -->
+<script src="https://unpkg.com/@zxing/library@0.18.6/umd/index.min.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/minified/html5-qrcode.min.js"></script>
+
+<div class="card">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h2>Committee Dashboard</h2>
+    <div>
+      <span class="me-3">Signed in as: <strong>{{ session.get('committee_username') }}</strong></span>
+      <a href="{{ url_for('committee_logout') }}" class="btn btn-outline-secondary btn-sm">Logout</a>
+    </div>
+  </div>
+
+  <div class="row mb-3 g-3">
+    <div class="col-md-6">
+      <form method="get" class="d-flex">
+        <input name="q" class="form-control me-2" placeholder="Search name, email, student id..." value="{{ query }}">
+        <button class="btn btn-primary">Search</button>
+      </form>
+    </div>
+
+    <div class="col-md-6 text-end">
+      <button class="btn btn-success me-2" data-bs-toggle="modal" data-bs-target="#createEventModal">Create Attendance</button>
+      {% if is_admin %}
+      <button class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#createCommitteeModal">Create Committee</button>
+      {% endif %}
+    </div>
+  </div>
+  
+  <!-- Committee List (kept) -->
+    {% if is_admin %}
+    <hr>
+    <h4 class="mt-4">Committee List (Admin Only)</h4>
+
+    <div class="table-responsive mb-4">
+    <table class="table table-bordered table-hover">
+        <thead class="table-dark">
+        <tr>
+            <th>Username</th>
+            <th>Role</th>
+            <th>Date Created</th>
+        </tr>
+        </thead>
+        <tbody>
+        {% for c in committees %}
+        <tr>
+            <td>{{ c.username }}</td>
+            <td>
+            {% if c.is_admin %}
+                <span class="badge bg-success">Admin</span>
+            {% else %}
+                <span class="badge bg-secondary">Committee</span>
+            {% endif %}
+            </td>
+            <td>{{ c.created_at }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    </div>
+    {% endif %}
+
+  <!-- Students table (kept) -->
+  <div class="table-responsive mb-4">
+    <table class="table table-striped table-hover">
+      <thead class="table-primary">
+        <tr>
+          <th>Name</th>
+          <th>Email</th>
+          <th>Department</th>
+          <th>Course</th>
+          <th>Student ID</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in students %}
+        <tr>
+          <td>{{ s.name }}</td>
+          <td>{{ s.email }}</td>
+          <td>{{ s.department }}</td>
+          <td>{{ s.course }}</td>
+          <td>{{ s.student_id }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Events list -->
+  <h4>Events</h4>
+  <div class="list-group mb-3">
+    {% for e in events %}
+      <div class="list-group-item d-flex justify-content-between align-items-center">
+        <div>
+          <strong>{{ e.title }}</strong>
+          {% if e.event_date %} <small class="text-muted">— {{ e.event_date }}</small> {% endif %}
+          <div class="small text-muted">Event ID: {{ e.id }}</div>
+        </div>
+        <div>
+          <button class="btn btn-sm btn-primary me-2" onclick="openManageModal({{ e.id }}, '{{ e.title|escape }}')">Manage</button>
+          <a href="{{ url_for('event_detail', event_id=e.id) }}" class="btn btn-sm btn-outline-secondary">View</a>
+
+        </div>
+      </div>
+    {% else %}
+      <div class="list-group-item">No events yet.</div>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- Create Event Modal -->
+<div class="modal fade" id="createEventModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ url_for('create_event') }}">
+      <div class="modal-header">
+        <h5 class="modal-title">Create Attendance Event</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label">Event Title</label>
+          <input class="form-control" name="title" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Date</label>
+          <input class="form-control" type="date" name="event_date" required>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Cancel</button>
+        <button class="btn btn-success" type="submit">Create</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Create Committee Modal (admin only) -->
+{% if is_admin %}
+<div class="modal fade" id="createCommitteeModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog">
+    <form class="modal-content" method="post" action="{{ url_for('create_committee') }}">
+      <div class="modal-header">
+        <h5 class="modal-title">Create Committee Account</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label">Username</label>
+          <input class="form-control" name="username" required>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Password</label>
+          <input class="form-control" name="password" type="password" required>
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" value="1" id="isAdmin" name="is_admin">
+          <label class="form-check-label" for="isAdmin">Is Admin (can create other committees)</label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Cancel</button>
+        <button class="btn btn-primary" type="submit">Create Committee</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<!-- Manage Event Modal with device selection and fast scanner -->
+<div class="modal fade" id="manageEventModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-xl">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="manageEventTitle">Manage Event</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+
+      <div class="modal-body">
+        <div class="row g-3">
+          <div class="col-md-4">
+            <h6>QR Scanner & Camera Selection</h6>
+            <div class="mb-2">
+              <button id="btnRequestPermission" class="btn btn-sm btn-outline-primary">Request Camera Permission & List Devices</button>
+              <button id="btnRefreshDevices" class="btn btn-sm btn-outline-secondary">Refresh Devices</button>
+            </div>
+
+            <div class="mb-2">
+              <label class="form-label">Select Camera</label>
+              <select id="cameraSelect" class="form-select"></select>
+            </div>
+
+            <div class="mb-2 d-flex gap-2">
+              <button id="btnOpenCamera" class="btn btn-success btn-sm">Open Camera (ZXing)</button>
+              <button id="btnStopCamera" class="btn btn-danger btn-sm">Stop Camera</button>
+            </div>
+
+            <div id="qrcode-reader" style="width:100%; min-height:240px; background:#000; display:flex; align-items:center; justify-content:center;">
+              <video id="zxingVideo" autoplay playsinline muted style="max-width:100%; width:100%; height:auto;"></video>
+            </div>
+
+            <div class="mt-2">
+              <small class="text-muted d-block mb-1">If camera is unavailable, use "Upload QR image" or use a USB/handheld scanner (keyboard-wedge).</small>
+
+              <div class="mb-2">
+                <label class="form-label">Upload QR image</label>
+                <input id="qrFileInput" type="file" accept="image/*" class="form-control form-control-sm">
+                <div class="form-text">Select an image containing the QR code. The app will decode it.</div>
+              </div>
+
+              <div class="input-group mt-2">
+                <input id="manualCodeInput" class="form-control" placeholder="Paste QR or student code">
+                <button class="btn btn-outline-primary" id="manualCodeBtn" type="button">Mark via Code</button>
+              </div>
+
+              <div class="form-check form-switch mt-2">
+                <input class="form-check-input" type="checkbox" id="keyboardOnlyToggle">
+                <label class="form-check-label" for="keyboardOnlyToggle">Keyboard-only mode (for USB scanners)</label>
+              </div>
+
+              <input id="scannerKeyboardInput" type="text" autocomplete="off" autocorrect="off" autocapitalize="off"
+                     spellcheck="false" style="position:absolute; left:-9999px; width:1px; height:1px; opacity:0;">
+            </div>
+
+            <div id="scannerDiagnostics" class="mt-2 small text-muted"></div>
+          </div>
+
+          <div class="col-md-8">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+              <div>
+                <select id="sortSelect" class="form-select form-select-sm" style="width:auto;display:inline-block">
+                  <option value="recent">Sort: Recent</option>
+                  <option value="department">Sort: Department</option>
+                  <option value="course">Sort: Course</option>
+                </select>
+                <input id="searchAttendance" class="form-control form-control-sm ms-2" placeholder="Search attendance..." style="width:250px;display:inline-block">
+              </div>
+              <div>
+                <button class="btn btn-sm btn-secondary" id="refreshAttendance">Refresh</button>
+              </div>
+            </div>
+
+            <div class="table-responsive" style="max-height:420px; overflow:auto;">
+              <table class="table table-sm table-striped" id="attendanceTable">
+                <thead class="table-light">
+                  <tr>
+                    <th>Name</th>
+                    <th>Department</th>
+                    <th>Course</th>
+                    <th>Student ID</th>
+                    <th>Timestamp</th>
+                    <th>QR</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+
+            <hr>
+            <h6>Manual Mark (if student has no QR)</h6>
+            <form id="manualMarkForm" class="row g-2">
+              <div class="col-md-4">
+                <input name="student_id" class="form-control" placeholder="Student ID (school id)" required>
+              </div>
+              <div class="col-md-2">
+                <button class="btn btn-primary" type="submit">Mark Present</button>
+              </div>
+            </form>
+          </div>
+
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* Integrated fast scanner with ZXing + html5-qrcode fallback.
+   Includes explicit permission & device selection, upload fallback, keyboard scanner support,
+   and the start/stop implementations that ensure preview is attached and streams are stopped cleanly.
+   Important: loadAttendance() builds login URLs that include ?auto=1 so committee QR scans auto-mark.
+*/
+
+const cooldownMs = 650;
+const idealWidth = 640;
+const idealHeight = 480;
+
+let currentEventId = null;
+let zxingCodeReader = null;
+let html5Qr = null;
+let scanCooldown = false;
+let currentDeviceId = null;
+
+// helper to stop tracks on a given stream (safe)
+function stopTracks(stream) {
+  if (!stream) return;
+  try {
+    stream.getTracks().forEach(t => {
+      try { t.stop(); } catch(e) {}
+    });
+  } catch(e) {}
+}
+
+// keep reference to the active preview stream (so we can stop it)
+let __previewStream = null;
+
+function logDiag(msg, isErr=false) {
+  const el = document.getElementById('scannerDiagnostics');
+  if (!el) return;
+  el.textContent = msg;
+  el.style.color = isErr ? 'crimson' : '#6c757d';
+}
+
+function openManageModal(eventId, title) {
+  currentEventId = eventId;
+  document.getElementById('manageEventTitle').textContent = 'Manage Event — ' + title;
+  const manageModal = new bootstrap.Modal(document.getElementById('manageEventModal'));
+  manageModal.show();
+  populateCameraSelect(false);
+  loadAttendance();
+  if (document.getElementById('keyboardOnlyToggle').checked) {
+    setTimeout(()=>document.getElementById('scannerKeyboardInput').focus(), 300);
+  }
+}
+
+// Request permission and list devices
+document.getElementById('btnRequestPermission').addEventListener('click', async () => {
+  logDiag('Requesting camera permission...');
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ video: true });
+    s.getTracks().forEach(t => t.stop());
+    logDiag('Permission granted. Listing devices...');
+    await populateCameraSelect(true);
+  } catch (err) {
+    console.error('permission error', err);
+    logDiag('Camera permission denied or error: ' + (err.message || err), true);
+  }
+});
+
+document.getElementById('btnRefreshDevices').addEventListener('click', () => populateCameraSelect(true));
+
+async function populateCameraSelect(showMessage=false) {
+  const sel = document.getElementById('cameraSelect');
+  sel.innerHTML = '';
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+    if (showMessage) logDiag('enumerateDevices not supported', true);
+    return;
+  }
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const videoInputs = devices.filter(d => d.kind === 'videoinput');
+    if (videoInputs.length === 0) {
+      if (showMessage) logDiag('No camera devices found', true);
+      return;
+    }
+    videoInputs.forEach((d, i) => {
+      const opt = document.createElement('option');
+      opt.value = d.deviceId;
+      opt.textContent = d.label || ('Camera ' + (i+1));
+      sel.appendChild(opt);
+    });
+    if (showMessage) logDiag('Devices listed. Choose one and click Open Camera.');
+  } catch (err) {
+    console.error('enumerateDevices error', err);
+    logDiag('Error listing devices: ' + (err.message || err), true);
+  }
+}
+
+document.getElementById('btnOpenCamera').addEventListener('click', () => {
+  const sel = document.getElementById('cameraSelect');
+  if (!sel || !sel.value) { alert('Select a camera first (use Request Camera Permission & List Devices)'); return; }
+  startScannerWithDevice(sel.value);
+});
+
+document.getElementById('btnStopCamera').addEventListener('click', () => stopScanner());
+
+// Start scanner preferring ZXing but ensure video preview is attached
+async function startScannerWithDevice(deviceId) {
+  // stop previous scanner / streams
+  try { if (zxingCodeReader) { try { zxingCodeReader.reset(); } catch(e){} zxingCodeReader = null; } } catch(e){}
+  try { if (html5Qr) { await html5Qr.stop(); try{ html5Qr.clear(); }catch(e){} html5Qr = null;} } catch(e){}
+  // stop any preview stream we created previously
+  try { stopTracks(__previewStream); __previewStream = null; } catch(e){}
+
+  currentDeviceId = deviceId;
+  const videoEl = document.getElementById('zxingVideo');
+
+  // ensure video element is visible and ready
+  videoEl.muted = true;           // important to allow autoplay in many browsers
+  videoEl.playsInline = true;
+  videoEl.autoplay = true;
+  videoEl.style.display = 'block';
+
+  // try to obtain a MediaStream explicitly (so we can attach preview immediately)
+  try {
+    const constraints = {
+      video: {
+        deviceId: { exact: deviceId },
+        width: { ideal: idealWidth },
+        height: { ideal: idealHeight },
+        facingMode: "environment"
+      },
+      audio: false
+    };
+    console.log('Requesting stream with constraints', constraints);
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    __previewStream = stream;
+    try { videoEl.srcObject = stream; } catch(e) { console.warn('Could not set srcObject on video:', e); }
+    videoEl.play().catch(()=>{ /* ignore play errors */ });
+
+    // Now start ZXing and let it attach to its own video element internally OR decode from the existing video
+    try {
+      zxingCodeReader = new ZXing.BrowserMultiFormatReader();
+      await zxingCodeReader.decodeFromVideoDevice(deviceId, 'zxingVideo', (result, err) => {
+        if (result && result.getText) {
+          handleDecoded(result.getText());
+        }
+      });
+      logDiag('ZXing scanner started.');
+      return;
+    } catch (zxErr) {
+      console.warn('ZXing failed to start or attach, falling back to html5-qrcode:', zxErr);
+      // fallback: use html5-qrcode and pass the device id
+      try {
+        if (!html5Qr) html5Qr = new Html5Qrcode('qrcode-reader');
+        await html5Qr.start({ deviceId: { exact: deviceId } }, { fps: 25, qrbox: { width: 220, height:220 } },
+          decoded => handleDecoded(decoded),
+          err => { /* ignore decode errors */ }
+        );
+        logDiag('html5-qrcode fallback started.');
+        return;
+      } catch (hErr) {
+        console.error('html5-qrcode fallback failed', hErr);
+        logDiag('Failed to start any scanner: ' + (hErr.message || hErr), true);
+      }
+    }
+  } catch (getErr) {
+    console.error('getUserMedia failed', getErr);
+    logDiag('getUserMedia failed: ' + (getErr.name || getErr) + ' — ' + (getErr.message || ''), true);
+    // attempt fallback: try html5-qrcode start anyway (it may also fail)
+    try {
+      if (!html5Qr) html5Qr = new Html5Qrcode('qrcode-reader');
+      await html5Qr.start({ deviceId: { exact: deviceId } }, { fps: 15, qrbox: { width: 200, height:200 } },
+        decoded => handleDecoded(decoded),
+        err => { /* ignore */ }
+      );
+      logDiag('html5-qrcode started as fallback despite getUserMedia error.');
+    } catch (hErr2) {
+      console.error('Fallback html5-qrcode also failed', hErr2);
+    }
+  }
+}
+
+// Stop the scanner and preview cleanly
+async function stopScanner() {
+  try {
+    if (zxingCodeReader) {
+      try { zxingCodeReader.reset(); } catch(e) { console.warn(e); }
+      zxingCodeReader = null;
+    }
+  } catch(e) { console.warn(e); }
+
+  try {
+    if (html5Qr) {
+      await html5Qr.stop();
+      try { html5Qr.clear(); } catch(e){}
+      html5Qr = null;
+    }
+  } catch(e) {
+    console.warn('Error stopping html5-qrcode', e);
+    html5Qr = null;
+  }
+
+  try {
+    if (__previewStream) {
+      stopTracks(__previewStream);
+      __previewStream = null;
+    }
+    const v = document.getElementById('zxingVideo');
+    if (v) { try { v.srcObject = null; } catch(e){} v.style.display = 'none'; }
+    logDiag('Scanner and preview stopped.');
+  } catch(e) {
+    console.warn('Error stopping preview', e);
+  }
+
+  currentDeviceId = null;
+}
+
+// Handle decoded code with cooldown
+function handleDecoded(code) {
+  if (scanCooldown) return;
+  scanCooldown = true;
+  setTimeout(()=>{ scanCooldown = false; }, cooldownMs);
+  // If the scanner returns a full URL, extract the code portion if present
+  const extracted = extractCodeFromScannedText(code);
+  markViaCode(extracted);
+}
+
+// Robust extractor: accepts raw code or URLs like https://host/student/qr/<code>
+function extractCodeFromScannedText(text) {
+  if (!text) return text;
+  try {
+    const u = new URL(text);
+    const idx = u.pathname.indexOf('/student/qr/');
+    if (idx !== -1) return decodeURIComponent(u.pathname.substring(idx + '/student/qr/'.length));
+    const parts = u.pathname.split('/').filter(Boolean);
+    if (parts.length) return decodeURIComponent(parts[parts.length - 1]);
+  } catch (e) {
+    // not a URL, fallthrough
+  }
+  const m = text.match(/\/student\/qr\/([^\/\s]+)/);
+  if (m && m[1]) return decodeURIComponent(m[1]);
+  return text;
+}
+
+// File upload fallback
+document.getElementById('qrFileInput').addEventListener('change', function(e){
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  logDiag('Decoding uploaded image...');
+  Html5Qrcode.scanFileV2(f, true).then(decodedText => {
+    logDiag('Image decoded.');
+    const extracted = extractCodeFromScannedText(decodedText);
+    markViaCode(extracted);
+  }).catch(err => {
+    logDiag('Failed to decode image: ' + String(err), true);
+  }).finally(() => e.target.value = '');
+});
+
+// Manual code button
+document.getElementById('manualCodeBtn').addEventListener('click', function(){
+  const code = document.getElementById('manualCodeInput').value.trim();
+  if (!code) return alert('Enter code');
+  markViaCode(code);
+});
+
+// Keyboard-only toggle
+document.getElementById('keyboardOnlyToggle').addEventListener('change', function() {
+  if (this.checked) {
+    if (zxingCodeReader || html5Qr) stopScanner();
+    setTimeout(()=>document.getElementById('scannerKeyboardInput').focus(), 100);
+    logDiag('Keyboard-only mode active. Hidden input focused.');
+  } else {
+    document.getElementById('scannerKeyboardInput').blur();
+    logDiag('');
+  }
+});
+
+// Hidden keyboard input handlers (USB scanners)
+const kbInput = document.getElementById('scannerKeyboardInput');
+kbInput.addEventListener('keydown', function(e) {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const code = kbInput.value.trim();
+    kbInput.value = '';
+    if (code) markViaCode(code);
+    setTimeout(()=>kbInput.focus(), 20);
+  }
+});
+kbInput.addEventListener('input', function(e) {
+  const val = kbInput.value;
+  if (!val) return;
+  if (val.includes('\n') || val.includes('\r')) {
+    const code = val.replace(/[\r\n]+/g, '').trim();
+    kbInput.value = '';
+    if (code) markViaCode(code);
+    setTimeout(()=>kbInput.focus(), 20);
+  }
+});
+
+// mark via code (AJAX)
+function markViaCode(code) {
+  if (!currentEventId) return alert('No event selected.');
+  if (!code) return alert('No code detected from QR.');
+  fetch(`/api/committee/event/${currentEventId}/scan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code })
+  }).then(r => r.json()).then(res => {
+    if (res.error) { alert(res.error); return; }
+    if (res.status === 'already_marked') {
+      logDiag('Already marked: ' + (res.student?.name || ''), false);
+    } else {
+      logDiag('Marked: ' + (res.student?.name || ''), false);
+    }
+    loadAttendance();
+  }).catch(err => {
+    console.error(err);
+    alert('Failed to mark via code. See console for details.');
+  });
+}
+
+// Manual mark form
+document.getElementById('manualMarkForm').addEventListener('submit', function(ev){
+  ev.preventDefault();
+  const form = ev.currentTarget;
+  const data = new FormData(form);
+  fetch(`/api/committee/event/${currentEventId}/manual`, {
+    method: 'POST',
+    body: data
+  }).then(r => r.json()).then(res => {
+    if (res.error) return alert(res.error);
+    loadAttendance();
+    form.reset();
+  }).catch(err => {
+    console.error(err);
+    alert('Failed to mark manually.');
+  });
+});
+
+// load attendance (AJAX)
+function loadAttendance() {
+  if (!currentEventId) return;
+  const sort = document.getElementById('sortSelect').value;
+  const q = document.getElementById('searchAttendance').value.trim();
+  fetch(`/api/committee/event/${currentEventId}/attendance?sort=${encodeURIComponent(sort)}&q=${encodeURIComponent(q)}`)
+    .then(r => r.json())
+    .then(rows => {
+      const tbody = document.querySelector('#attendanceTable tbody');
+      tbody.innerHTML = '';
+      rows.forEach(r => {
+        // prefer student's secret code when building the login URL; fall back to student_id or DB id
+        const codeOrId = r.code || r.student_id || r.student_db_id || '';
+        // Append auto param so scanners open a URL that auto-marks
+        const loginUrl = window.location.origin + '/student/qr/' + encodeURIComponent(codeOrId) + '?auto=1';
+        const safeLoginUrl = String(loginUrl).replace(/'/g, "\\'");
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${escapeHtml(r.name)}</td>
+          <td>${escapeHtml(r.department || '')}</td>
+          <td>${escapeHtml(r.course || '')}</td>
+          <td>${escapeHtml(r.student_id || '')}</td>
+          <td>${escapeHtml(r.timestamp || '')}</td>
+          <td>
+            <img src="https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=${encodeURIComponent(loginUrl)}" width="60" height="60" alt="QR">
+            <div><button class="btn btn-sm btn-outline-secondary mt-1" onclick="downloadQr('${safeLoginUrl}')">Download QR</button></div>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }).catch(err => console.error(err));
+}
+
+document.getElementById('sortSelect').addEventListener('change', loadAttendance);
+document.getElementById('searchAttendance').addEventListener('input', function(){
+  if (this._t) clearTimeout(this._t);
+  this._t = setTimeout(loadAttendance, 300);
+});
+document.getElementById('refreshAttendance').addEventListener('click', loadAttendance);
+
+function escapeHtml(str) {
+  if (!str && str !== 0) return '';
+  return String(str).replace(/[&<>"'`=\/]/g, function(s){ return ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;','/':'&#x2F;','`':'&#x60;','=':'&#x3D;'
+  })[s]; });
+}
+
+function downloadQr(data) {
+  if (!data) return;
+  // data should be the full login URL (not encoded)
+  const url = `https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=${encodeURIComponent(data)}`;
+  fetch(url).then(r => r.blob()).then(blob => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    // sanitize filename
+    const safe = (data+'').replace(/[^a-z0-9_\-]/gi, '_').slice(0,80);
+    a.download = `qr_${safe}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }).catch(err => console.error(err));
+}
+</script>
+
+{% endblock %}

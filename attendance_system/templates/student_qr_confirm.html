@@ -1,0 +1,29 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="container" style="max-width:700px; margin-top:30px;">
+  <div class="card p-4">
+    <h3>Student Information</h3>
+
+    <p>
+      Student: <strong>{{ student.name }}</strong><br>
+      Student ID: <strong>{{ student.student_id }}</strong><br>
+      {% if event %}
+      Event: <strong>{{ event.title }}</strong>
+      {% if event.event_date %}<br>Event Date: <small class="text-muted">{{ event.event_date }}</small>{% endif %}
+      {% else %}
+      <div class="text-muted">No active event available at the moment.</div>
+      {% endif %}
+    </p>
+
+    <div class="alert alert-info">
+      Attendance will only be recorded when an authorized committee member marks you as present using the committee dashboard.
+      If you are physically present, please show this QR/code to the committee or ask them to mark you via the event Manage panel.
+    </div>
+
+    <div class="d-flex gap-2">
+      <a class="btn btn-secondary" href="{{ url_for('student_login') }}">Back to Login</a>
+      <a class="btn btn-outline-primary" href="{{ url_for('student_history', student_id=student.id) }}">View My History</a>
+    </div>
+  </div>
+</div>
+{% endblock %}

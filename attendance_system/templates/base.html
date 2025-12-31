@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Attendance System</title>
+<style>
+body { font-family: Segoe UI, Arial; margin:0; background:#fff; }
+header { background: linear-gradient(90deg,#1e3a8a,#b91c1c); color:white; padding:1rem 2rem; }
+.container { max-width:900px; margin:2rem auto; }
+.card { background:white; padding:1.5rem; border-radius:12px; box-shadow:0 10px 25px rgba(0,0,0,.08); border-top:6px solid #facc15; margin-bottom:2rem; }
+button { padding:.7rem 1.4rem; border:none; border-radius:8px; background:#1e3a8a; color:white; cursor:pointer; }
+button:hover { background:#f97316; }
+input { width:100%; padding:.6rem; margin:.3rem 0; border-radius:6px; border:1px solid #ccc; }
+a { text-decoration:none; }
+table { width:100%; border-collapse:collapse; }
+th,td { padding:.6rem; border-bottom:1px solid #eee; }
+th { background:#facc15; }
+</style>
+</head>
+<body>
+<header>Attendance System</header>
+<div class="container">
+{% block content %}{% endblock %}
+</div>
+</body>
+</html>

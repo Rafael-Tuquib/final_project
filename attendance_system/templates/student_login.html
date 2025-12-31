@@ -1,0 +1,353 @@
+{% extends 'base.html' %}
+{% block content %}
+<div class="card">
+  <h2>Student Login</h2>
+
+  <form method="post" id="otpForm">
+    <input name="email" id="email" placeholder="University Email" required>
+    <input name="otp" id="otp" placeholder="OTP Code">
+    <button type="submit">Login with OTP</button>
+  </form>
+
+  <button class="btn btn-outline-primary mt-2" id="sendOtpBtn">Send Code</button>
+
+  <hr>
+
+  <h3>QR Login</h3>
+
+  <div id="scannerControls" class="mb-2">
+    <div class="d-flex gap-2 align-items-center">
+      <button id="btnRequestPermission" class="btn btn-sm btn-outline-primary">Request Camera Permission</button>
+      <select id="cameraSelect" class="form-select form-select-sm" style="width:auto; display:inline-block"></select>
+      <button id="btnStart" class="btn btn-success btn-sm">Start Camera</button>
+      <button id="btnStop" class="btn btn-danger btn-sm">Stop Camera</button>
+    </div>
+    <div class="small text-muted mt-1" id="scannerStatus">Scanner idle.</div>
+  </div>
+
+  <div id="videoWrapper" style="width:320px; margin-bottom:8px;">
+    <video id="videoPreview" autoplay playsinline muted style="width:100%; border:1px solid #ddd; display:none;"></video>
+  </div>
+
+  <div style="margin-top:12px;">
+    <label>Or paste scanned value (code or URL):</label>
+    <div style="display:flex; gap:8px; margin-top:6px;">
+      <input id="pasteInput" class="form-control" placeholder="Paste code or full login URL">
+      <button id="pasteGo" class="btn btn-primary">Go</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/*
+ Robust ZXing-based scanner with html5-qrcode fallback.
+ - Uses navigator.mediaDevices APIs to enumerate cameras and request permission.
+ - Uses ZXing.BrowserMultiFormatReader.decodeFromVideoDevice as primary decoder.
+ - Falls back to Html5Qrcode.start if ZXing isn't available or fails.
+ - Properly stops streams and decoders.
+*/
+
+const scannerStatusEl = document.getElementById('scannerStatus');
+const cameraSelect = document.getElementById('cameraSelect');
+const btnRequestPermission = document.getElementById('btnRequestPermission');
+const btnStart = document.getElementById('btnStart');
+const btnStop = document.getElementById('btnStop');
+const video = document.getElementById('videoPreview');
+
+let codeReader = null;            // ZXing reader
+let html5QrInstance = null;       // html5-qrcode instance fallback
+let activeStream = null;
+let currentDeviceId = null;
+let scanCooldown = false;
+const cooldownMs = 700;
+
+// Utility: update status
+function setStatus(msg, isErr=false) {
+  scannerStatusEl.textContent = msg;
+  scannerStatusEl.style.color = isErr ? 'crimson' : '#6c757d';
+}
+
+// Extract code or full URL
+function extractFromScannedText(text) {
+  if (!text) return null;
+  text = String(text).trim();
+  try {
+    const u = new URL(text);
+    if (u.pathname.includes('/student/qr/')) return { fullUrl: text };
+    const parts = u.pathname.split('/').filter(Boolean);
+    if (parts.length) return { code: decodeURIComponent(parts[parts.length - 1]) };
+  } catch (e) {
+    // not a URL
+  }
+  const m = text.match(/\/student\/qr\/([^\/\s]+)/);
+  if (m && m[1]) return { code: decodeURIComponent(m[1]) };
+  return { code: text };
+
+  if (out.fullUrl) {
+  window.location.href = out.fullUrl;
+} else {
+  window.location.href = '/student/qr/' + encodeURIComponent(out.code);
+}
+}
+
+// Handle a decoded value (redirect)
+function handleDecodedText(text) {
+  if (scanCooldown) return;
+  scanCooldown = true;
+  setTimeout(()=> scanCooldown = false, cooldownMs);
+
+  const out = extractFromScannedText(text);
+  if (!out) {
+    setStatus('Scanned value not recognized: ' + text, true);
+    return;
+  }
+  if (out.fullUrl) {
+    window.location.href = out.fullUrl;
+    return;
+  }
+  // raw code -> auto mark via ?auto=1
+  window.location.href = '/student/qr/' + encodeURIComponent(out.code) + '?auto=1';
+}
+
+// enumerate cameras
+async function listCameras() {
+  cameraSelect.innerHTML = '';
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+    setStatus('Camera enumeration not supported by this browser', true);
+    return [];
+  }
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const videoInputs = devices.filter(d => d.kind === 'videoinput');
+    if (videoInputs.length === 0) {
+      setStatus('No camera devices found', true);
+      return [];
+    }
+    videoInputs.forEach((d, i) => {
+      const opt = document.createElement('option');
+      opt.value = d.deviceId;
+      opt.textContent = d.label || ('Camera ' + (i+1));
+      cameraSelect.appendChild(opt);
+    });
+    setStatus('Devices listed. Select one and click Start Camera.');
+    return videoInputs;
+  } catch (err) {
+    console.error('enumerateDevices error', err);
+    setStatus('Error listing devices: ' + (err.message || err), true);
+    return [];
+  }
+}
+
+// Request permission (getUserMedia prompt)
+btnRequestPermission.addEventListener('click', async () => {
+  try {
+    setStatus('Requesting camera permission...');
+    const s = await navigator.mediaDevices.getUserMedia({ video: true });
+    s.getTracks().forEach(t => t.stop());
+    setStatus('Permission granted. Listing devices...');
+    await listCameras();
+  } catch (err) {
+    console.error('permission error', err);
+    setStatus('Camera permission denied or error: ' + (err.message || err), true);
+  }
+});
+
+// Start camera + ZXing
+btnStart.addEventListener('click', () => {
+  const dev = cameraSelect.value;
+  if (!dev) {
+    setStatus('Select a camera first (Request permission if needed).', true);
+    return;
+  }
+  startScanner(dev);
+});
+
+// Stop camera
+btnStop.addEventListener('click', () => stopScanner());
+
+// Start scanner function: prefer ZXing, fallback to html5-qrcode
+async function startScanner(deviceId) {
+  stopScanner(); // ensure clean state
+  currentDeviceId = deviceId;
+  // show video preview
+  video.style.display = 'block';
+  // try to get stream for preview
+  try {
+    const constraints = { video: { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false };
+    const stream = await navigator.mediaDevices.getUserMedia(constraints);
+    activeStream = stream;
+    try { video.srcObject = stream; } catch (e) { console.warn('could not set srcObject', e); }
+    await video.play().catch(()=>{});
+  } catch (err) {
+    console.error('getUserMedia failed for preview', err);
+    setStatus('Failed to access camera: ' + (err.message || err), true);
+    // attempt fallback without preview: continue to ZXing decodeFromVideoDevice which will request its own stream
+  }
+
+  // Try ZXing
+  try {
+    if (!window.ZXing) {
+      // try global name that unpkg bundle sets
+      // If not present, dynamically load ZXing UMD
+      await loadScript('https://unpkg.com/@zxing/library@0.18.6/umd/index.min.js', 8000);
+    }
+    // ZXing exposes ZXing.BrowserMultiFormatReader or BorwserMultiFormatReader depending on build; support both
+    const Reader = window.ZXing?.BrowserMultiFormatReader || window.BrowserMultiFormatReader || (window.ZXing && window.ZXing.default && window.ZXing.default.BrowserMultiFormatReader);
+    if (!Reader) throw new Error('ZXing reader not available');
+
+    codeReader = new Reader();
+    // decodeFromVideoDevice attaches preview itself (we already set preview but ok)
+    await codeReader.decodeFromVideoDevice(deviceId, video.id, (result, err) => {
+      if (result && result.getText) {
+        handleDecodedText(result.getText());
+      }
+      // ignore err decode attempts
+    });
+    setStatus('ZXing scanner started. Point camera at QR code.');
+    return;
+  } catch (zxErr) {
+    console.warn('ZXing failed to start', zxErr);
+    // fallback to html5-qrcode
+  }
+
+  // Fallback: try html5-qrcode
+  try {
+    if (!window.Html5Qrcode) {
+      await loadScript('https://unpkg.com/html5-qrcode@2.3.8/minified/html5-qrcode.min.js', 10000);
+    }
+    if (!window.Html5Qrcode) throw new Error('html5-qrcode not available');
+    const elId = 'videoPreview'; // we will attach html5-qrcode to a wrapper element instead
+    // html5-qrcode requires a container div with an id; create one
+    let container = document.getElementById('html5qr_container');
+    if (!container) {
+      container = document.createElement('div');
+      container.id = 'html5qr_container';
+      container.style.width = '320px';
+      container.style.height = '240px';
+      document.getElementById('videoWrapper').appendChild(container);
+    }
+    html5QrInstance = new Html5Qrcode(container.id);
+    await html5QrInstance.start(
+      { deviceId: { exact: deviceId } },
+      { fps: 10, qrbox: { width: 300, height: 300 } },
+      (decoded) => { handleDecodedText(decoded); },
+      (err) => { /* ignore decode errors */ }
+    );
+    setStatus('html5-qrcode started. Point camera at QR code.');
+    return;
+  } catch (hErr) {
+    console.error('html5-qrcode fallback failed', hErr);
+    setStatus('Failed to start any scanner: ' + (hErr.message || hErr), true);
+  }
+}
+
+// Stop everything cleanly
+async function stopScanner() {
+  // ZXing
+  try {
+    if (codeReader) {
+      try { await codeReader.reset(); } catch (e) { console.warn('codeReader.reset error', e); }
+      codeReader = null;
+    }
+  } catch (e) { console.warn(e); }
+
+  // html5-qrcode
+  try {
+    if (html5QrInstance) {
+      await html5QrInstance.stop();
+      try { html5QrInstance.clear(); } catch(e) {}
+      html5QrInstance = null;
+    }
+    // remove html5qr container if exists
+    const c = document.getElementById('html5qr_container');
+    if (c) c.remove();
+  } catch (e) { console.warn('Error stopping html5-qrcode', e); }
+
+  // stop preview stream
+  try {
+    if (activeStream) {
+      activeStream.getTracks().forEach(t => {
+        try { t.stop(); } catch (e) {}
+      });
+      activeStream = null;
+    }
+  } catch (e) { console.warn('Error stopping preview stream', e); }
+
+  try { video.pause(); video.srcObject = null; } catch(e){}
+  video.style.display = 'none';
+  setStatus('Scanner stopped.');
+}
+
+// Small dynamic script loader
+function loadScript(url, timeoutMs = 10000) {
+  return new Promise((resolve, reject) => {
+    // if the primary symbol is available, resolve
+    // fast paths
+    if ((/zxing/i.test(url) && (window.ZXing || window.BrowserMultiFormatReader)) ||
+        (/html5-qrcode/i.test(url) && window.Html5Qrcode)) return resolve();
+    const s = document.createElement('script');
+    let done = false;
+    s.src = url;
+    s.async = true;
+    s.onload = () => {
+      if (done) return;
+      done = true;
+      setTimeout(() => resolve(), 50);
+    };
+    s.onerror = (e) => {
+      if (done) return;
+      done = true;
+      reject(new Error('Failed to load ' + url));
+    };
+    document.head.appendChild(s);
+    setTimeout(() => {
+      if (done) return;
+      done = true;
+      reject(new Error('Loading script timed out: ' + url));
+    }, timeoutMs);
+  });
+}
+
+// Paste fallback UI
+document.getElementById('pasteGo').addEventListener('click', function(){
+  const v = document.getElementById('pasteInput').value.trim();
+  if (!v) return alert('Enter code or URL');
+  const out = extractFromScannedText(v);
+  if (!out) return alert('Could not extract code from input');
+  if (out.fullUrl) window.location.href = out.fullUrl;
+  else window.location.href = '/student/qr/' + encodeURIComponent(out.code) + '?auto=1';
+});
+document.getElementById('pasteInput').addEventListener('keypress', function(e){
+  if (e.key === 'Enter') { e.preventDefault(); document.getElementById('pasteGo').click(); }
+});
+
+// OTP send button
+document.getElementById('sendOtpBtn').addEventListener('click', function(){
+  const emailEl = document.getElementById('email');
+  const email = emailEl.value.trim();
+  if (!email) return alert('Enter your email first');
+  fetch('/student/send-otp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: 'email=' + encodeURIComponent(email)
+  }).then(r => r.text()).then(txt => {
+    alert(txt);
+  }).catch(err => {
+    console.error('send-otp error', err);
+    alert('Failed to send OTP.');
+  });
+});
+
+// Init: if secure context and mediaDevices available, list cameras
+(async function init() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+    setStatus('This browser does not support camera access.', true);
+    // hide controls
+    document.getElementById('scannerControls').style.display = 'none';
+    return;
+  }
+  // list devices if possible (labels may be empty until permission)
+  await listCameras().catch(()=>{});
+})();
+</script>
+{% endblock %}

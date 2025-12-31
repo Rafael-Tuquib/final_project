@@ -1,0 +1,248 @@
+{% extends 'base.html' %}
+{% block content %}
+<style>
+.card { max-width:720px; margin:20px auto; padding:18px; border:1px solid #e0e0e0; border-radius:8px; }
+.form-row { display:flex; gap:12px; flex-wrap:wrap; }
+.form-row > * { flex:1 1 200px; }
+label { font-weight:600; display:block; margin-bottom:6px; }
+input, select, button { width:100%; padding:8px 10px; border-radius:6px; border:1px solid #ccc; }
+button { cursor:pointer; }
+.qr-wrap { text-align:center; }
+.small-note { font-size:0.9rem; color:#6c757d; }
+</style>
+
+<div class="card">
+  <h2>Student Registration</h2>
+
+  {% if qr %}
+    <div class="qr-wrap">
+      <p><strong>Your Code:</strong> {{ qr }}</p>
+
+      {# IMPORTANT: encode only the raw code in the QR (no direct /student/qr/ URL).
+         This prevents browsers from automatically requesting the server and auto-marking attendance. #}
+      <img
+        src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data={{ qr|urlencode }}"
+        alt="QR code"
+        width="200" height="200"
+      >
+      <div class="small-note mt-2">
+        Scan this QR from the student login page or from the committee scanner. This QR encodes your raw student code only.
+      </div>
+
+      <br><br>
+      <a href="{{ url_for('student_login') }}"><button type="button">Proceed to Login</button></a>
+      <button id="downloadQrBtn" type="button">Download QR</button>
+    </div>
+
+  {% else %}
+    <form method="post" autocomplete="off">
+      <div class="form-row">
+        <div>
+          <label for="student_id">Student ID</label>
+          <input id="student_id" name="student_id" placeholder="Student ID" required>
+        </div>
+
+        <div>
+          <label for="name">Full Name</label>
+          <input id="name" name="name" placeholder="Full Name" required>
+        </div>
+      </div>
+
+      <div style="margin-top:12px;">
+        <label for="email">University Email</label>
+        <input id="email" name="email" type="email" placeholder="you@university.edu" required>
+      </div>
+
+      <div style="margin-top:12px;" class="form-row">
+        <div>
+          <label for="department">Department</label>
+          <select id="department" name="department" required>
+            <option value="">-- Select Department --</option>
+            <option value="Management (BSBA-HRDM)">Management (BSBA-HRDM)</option>
+            <option value="College of Engineering, Technology, Architecture, and Fine Arts">College of Engineering, Technology, Architecture, and Fine Arts</option>
+            <option value="College of Hospitality Management, Tourism, and Nutrition">College of Hospitality Management, Tourism, and Nutrition</option>
+            <option value="College of Nursing">College of Nursing</option>
+            <option value="College of Physical Therapy and Occupational Therapy">College of Physical Therapy and Occupational Therapy</option>
+            <option value="College of Pharmacy">College of Pharmacy</option>
+            <option value="College of Criminal Justice">College of Criminal Justice</option>
+            <option value="College of Midwifery">College of Midwifery</option>
+            <option value="University Senior High School">University Senior High School</option>
+            <option value="College of Arts and Sciences">College of Arts and Sciences</option>
+            <option value="Teachers College">Teachers College</option>
+            <option value="College of Business and Accountancy">College of Business and Accountancy</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="course">Course / Strand</label>
+          <select id="course" name="course" required>
+            <option value="">-- Select Course --</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="margin-top:12px;">
+        <label for="year_level">Year Level</label>
+        <select id="year_level" name="year_level" required>
+          <option value="">-- Select Year Level --</option>
+          <option value="Grade 11">Grade 11</option>
+          <option value="Grade 12">Grade 12</option>
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+          <option value="5">5</option>
+        </select>
+      </div>
+
+      <div style="margin-top:16px; text-align:right;">
+        <button type="submit">Register</button>
+      </div>
+    </form>
+  {% endif %}
+</div>
+
+<script>
+const deptCourses = {
+  "Management (BSBA-HRDM)": [
+    "Bachelor of Science in Business Administration major in Human Resource Development Management (BSBA-HRDM)"
+  ],
+
+  "College of Engineering, Technology, Architecture, and Fine Arts": [
+    "Bachelor of Science in Civil Engineering - Structural (BSCEST)",
+    "Bachelor of Science in Civil Engineering - Water Resources (BSCE-WR)",
+    "Bachelor of Science in Geodetic Engineering (BSGE)",
+    "Bachelor of Science in Electronics and Communications Engineering (BSECE)",
+    "Bachelor of Science in Electrical Engineering (BSEE)",
+    "Bachelor of Science in Industrial Engineering (BSIE)",
+    "Bachelor of Science in Mechanical Engineering (BSME)",
+    "Bachelor of Science in Computer Engineering (BSCPE)",
+    "Bachelor of Science in Computer Science (BSCS)",
+    "Bachelor of Science in Aircraft Maintenance Technology (BSAMT)",
+    "Associate in Aircraft Maintenance Technology (ASAMT)",
+    "Bachelor of Science in Architecture (BSArch)",
+    "Bachelor of Fine Arts major in Visual Communication/Advertising (BFA)"
+  ],
+
+  "College of Hospitality Management, Tourism, and Nutrition": [
+    "Bachelor of Science in Hospitality Management (BSHM)",
+    "Bachelor of Science in Tourism Management (BSTM)",
+    "Bachelor of Science in Nutrition and Dietetics (BSND)"
+  ],
+
+  "College of Nursing": [
+    "Bachelor of Science in Nursing (BSN)"
+  ],
+
+  "College of Physical Therapy and Occupational Therapy": [
+    "Bachelor of Science in Physical Therapy (BSPT)",
+    "Bachelor of Science in Occupational Therapy (BSOT)"
+  ],
+
+  "College of Pharmacy": [
+    "Bachelor of Science in Pharmacy (BSPharm)"
+  ],
+
+  "College of Criminal Justice": [
+    "Bachelor of Science in Criminology (BSCrim)"
+  ],
+
+  "College of Midwifery": [
+    "Bachelor of Science in Midwifery (BSM)"
+  ],
+
+  "University Senior High School": [
+    "General Academic Strand (GAS)",
+    "STEM - Science, Technology, Engineering and Mathematics",
+    "HUMSS - Humanities and Social Sciences",
+    "ABM - Accounting, Business and Management",
+    "Design and Industrial Arts",
+    "Hospitality and Wellness",
+    "Pedagogics"
+  ],
+
+  "College of Arts and Sciences": [
+    "Bachelor of Science major in Psychology (BS-Psych)",
+    "Bachelor of Arts major in English Language Studies (AB-ELS)",
+    "Bachelor of Arts major in Political Science (AB-Pol Sci)",
+    "Bachelor of Arts major in Philosophy (AB-Philo)"
+  ],
+
+  "Teachers College": [
+    "Bachelor of Secondary Education major in English",
+    "Bachelor of Secondary Education major in Filipino",
+    "Bachelor of Secondary Education major in Mathematics",
+    "Bachelor of Secondary Education major in Social Studies",
+    "Bachelor of Secondary Education major in Science",
+    "Bachelor of Elementary Education (BEEd)",
+    "Bachelor of Early Childhood Education (BECED)",
+    "Bachelor of Special Needs Education (BSNED)",
+    "Bachelor of Physical Education (BPEd)",
+    "Bachelor of Culture and Arts Education (BCAEd)"
+  ],
+
+  "College of Business and Accountancy": [
+    "Bachelor of Science in Accountancy (BSA)",
+    "BSBA - Marketing Management",
+    "BSBA - Financial Management",
+    "BSBA - Operations Management",
+    "BSBA - Human Resource Development Management (BSBA-HRDM)"
+  ]
+};
+
+const departmentSelect = document.getElementById('department');
+const courseSelect = document.getElementById('course');
+
+function populateCourses(dept) {
+  // clear
+  courseSelect.innerHTML = '<option value="">-- Select Course --</option>';
+  if (!dept || !deptCourses[dept]) return;
+  deptCourses[dept].forEach(c => {
+    const opt = document.createElement('option');
+    opt.value = c;
+    opt.textContent = c;
+    courseSelect.appendChild(opt);
+  });
+}
+
+// initial - if user navigates back (handle persisted value)
+document.addEventListener('DOMContentLoaded', () => {
+  const selectedDept = departmentSelect.value;
+  if (selectedDept) populateCourses(selectedDept);
+});
+
+departmentSelect.addEventListener('change', (e) => {
+  populateCourses(e.target.value);
+});
+
+</script>
+
+{% if qr %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const downloadBtn = document.getElementById('downloadQrBtn');
+  if (!downloadBtn) return;
+
+  downloadBtn.addEventListener('click', async () => {
+    const qrData = {{ qr|tojson }};  // safe for JS
+    const url = `https://api.qrserver.com/v1/create-qr-code/?size=400x400&data=${encodeURIComponent(qrData)}`;
+
+    try {
+      const response = await fetch(url);
+      const blob = await response.blob();
+
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `qr_${qrData}.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (err) {
+      console.error('QR download failed:', err);
+      alert('Failed to download QR code.');
+    }
+  });
+});
+</script>
+{% endif %}
+{% endblock %}
